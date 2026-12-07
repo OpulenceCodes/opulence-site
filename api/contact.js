@@ -26,8 +26,12 @@ export default async function handler(req, res) {
   const service = clean(body.service, 80);
   const budget = clean(body.budget, 80);
   const message = clean(body.message, 5000);
+  const kind = clean(body.form, 20) === 'referral' ? 'referral' : 'project';
+  const ref = clean(body.ref, 40).toLowerCase().replace(/[^a-z0-9-]/g, '');
+  const referredBy = clean(body.referred_by, 160);
 
-  if (!name || !message || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  // The referral form only needs a name and email; the project form also needs a message.
+  if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || (kind === 'project' && !message)) {
     return res.status(400).json({ ok: false, error: 'Please add your name, a valid email and a message.' });
   }
   const key = process.env.RESEND_API_KEY;
@@ -37,8 +41,9 @@ export default async function handler(req, res) {
   }
   const to = process.env.CONTACT_TO || 'david@opulencemediaagency.com';
   const from = process.env.CONTACT_FROM || 'Opulence website <onboarding@resend.dev>';
+  const isReferral = kind === 'referral' || !!ref || !!referredBy;
   const text = [
-    'New project enquiry from the website',
+    kind === 'referral' ? 'New referral: free website review request' : 'New project enquiry from the website',
     '',
     'Name: ' + name,
     'Email: ' + email,
@@ -46,9 +51,13 @@ export default async function handler(req, res) {
     'Website: ' + (website || 'Not given'),
     'Service: ' + (service || 'Not given'),
     'Budget: ' + (budget || 'Not given'),
+    'Referral code: ' + (ref || 'None'),
+    'Who sent them: ' + (referredBy || 'Not given'),
     '',
-    message
+    message || '(No message)'
   ].join('\n');
+  const subject = (isReferral ? 'New referral' + (ref ? ' [' + ref + ']' : '') + ': ' : 'New project enquiry: ')
+    + name + (company ? ' (' + company + ')' : '');
 
   try {
     const r = await fetch('https://api.resend.com/emails', {
@@ -58,7 +67,7 @@ export default async function handler(req, res) {
         from,
         to: [to],
         reply_to: email,
-        subject: 'New project enquiry: ' + name + (company ? ' (' + company + ')' : ''),
+        subject,
         text
       })
     });

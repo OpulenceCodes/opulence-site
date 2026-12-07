@@ -92,11 +92,46 @@ var CONTACT_EMAIL = 'david@opulencemediaagency.com';
     });
   });
 
-  // Start a project form
-  var form = document.querySelector('[data-contact-form]');
-  if (form) {
+  // Referral links: /refer?ref=CODE. The code is kept for 90 days so it survives a later visit.
+  // Add a client here when you give them their own link.
+  var REFERRERS = {
+    legendary: 'Yolanda at Legendary Plumbing Services'
+  };
+  var refCode = '';
+  try {
+    var qs = new URLSearchParams(window.location.search);
+    var fromUrl = (qs.get('ref') || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 40);
+    if (fromUrl) {
+      refCode = fromUrl;
+      localStorage.setItem('op_ref', JSON.stringify({ code: fromUrl, t: Date.now() }));
+    } else {
+      var saved = JSON.parse(localStorage.getItem('op_ref') || 'null');
+      if (saved && saved.code && Date.now() - saved.t < 90 * 864e5) refCode = saved.code;
+    }
+  } catch (err) {}
+  if (refCode) {
+    var refName = REFERRERS[refCode] || '';
+    document.querySelectorAll('[data-ref-code]').forEach(function (el) { el.value = refCode; });
+    if (refName) {
+      document.querySelectorAll('[data-ref-input]').forEach(function (el) { if (!el.value) el.value = refName; });
+      document.querySelectorAll('[data-ref-name]').forEach(function (el) { el.textContent = refName; });
+      document.querySelectorAll('[data-ref-banner]').forEach(function (el) { el.hidden = false; });
+    }
+  }
+
+  // Enquiry forms (Start a project, and the referral review form)
+  document.querySelectorAll('[data-contact-form]').forEach(function (form) {
     var note = form.querySelector('[data-contact-note]');
     var submit = form.querySelector('button[type="submit"]');
+    var label = form.getAttribute('data-button-label') || 'Send project details';
+    var sentNote = form.getAttribute('data-sent-note') || 'Thank you. We will reply by email with a plan and a price.';
+    var kind = form.getAttribute('data-form-kind') || 'project';
+    var refField = form.querySelector('[data-ref-code]');
+    if (refCode && !refField) {
+      refField = document.createElement('input');
+      refField.type = 'hidden'; refField.name = 'ref'; refField.value = refCode;
+      form.appendChild(refField);
+    }
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       var data = {};
@@ -111,14 +146,16 @@ var CONTACT_EMAIL = 'david@opulencemediaagency.com';
       }).then(function (r) {
         if (!r.ok) throw new Error('send failed');
         form.reset();
+        if (refField) refField.value = refCode;
         submit.textContent = 'Details sent';
-        note.textContent = 'Thank you. We will reply by email with a plan and a price.';
-        if (window.va) window.va('event', { name: 'Project enquiry sent' });
+        note.textContent = sentNote;
+        if (window.va) window.va('event', { name: kind === 'referral' ? 'Referral review requested' : 'Project enquiry sent', ref: refCode || 'none' });
+        if (window.gtag) window.gtag('event', 'generate_lead', { form_kind: kind, referral_code: refCode || 'none' });
       }).catch(function () {
         submit.disabled = false;
-        submit.textContent = 'Send project details';
+        submit.textContent = label;
         note.textContent = 'Sorry, that did not send. Please email ' + CONTACT_EMAIL + ' and we will pick it up from there.';
       });
     });
-  }
+  });
 })();
